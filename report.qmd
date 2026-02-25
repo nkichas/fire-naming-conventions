@@ -1,0 +1,208 @@
+---
+title: "Incident Naming Conventions"
+author: "Nickolas Kichas"
+date: "2026-02-25"
+format:
+  html:
+    toc: true
+    toc-depth: 3
+execute:
+  echo: false
+---
+# Purpose
+
+This report summarizes wildfire incident name data from Yellowstone National Park for logistical planning purposes. Incident names are classified based on the number of times used and are broken into 3 broad categories:
+
+* [**DO NOT USE**]{style="color:#f78b94"} (*if the name has been used 5 or more times*)
+* [**USE WITH CAUTION**]{style="color:#fada73"} (*if the name has been used 3-4 times*)
+* [**GOOD TO USE**]{style="color:#6ef08d"} (*if the name has been used 2 times or less*)
+
+```{r}
+#| label: setup
+#| include: false
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+#| label: install-packages
+#| include: false
+## Install packages (if needed)
+
+# install.packages("dplyr")
+# install.packages("DT")
+# install.packages("fs")
+# install.packages("ggplot2")
+# install.packages("ggrepel")
+# install.packages("here")
+# install.packages("htmltools")
+# install.packages("kableExtra")
+# install.packages("knitr")
+# install.packages("lubridate")
+# install.packages("stringr")
+# install.packages("stringdist")
+# install.packages("tidyverse")
+```
+
+```{r}
+#| label: load-packages
+#| include: false
+## Load Packages
+library(dplyr)
+library(DT)
+library(fs)
+library(ggplot2)
+library(ggrepel)
+library(here)
+library(htmltools)
+library(kableExtra)
+library(knitr)
+library(lubridate)
+library(stringr)
+library(stringdist)
+library(tidyverse)
+```
+
+```{r}
+#| label: import-data
+#| include: false
+# ---- Identify working directory ----
+wDir <- here()
+```
+
+```{r}
+#| label: load-data
+#| include: false
+# ---- Load data ----
+YELL_fire <- read_csv(path(wDir, "data/YELL_Fire_Final_Merged_2025.csv")) # 2025
+
+# ---- Collect file date into new objects ----
+file_info <- file.info(path(wDir,"data/YELL_Fire_Final_Merged_2025.csv"))
+data_date <- file_info$mtime
+formatted_data_date <- paste0(format(data_date, "%b %d"), ", ", format(data_date, "%Y"))
+```
+
+
+The following R output summarizes Yellowstone fire data that was last updated on: [`r formatted_data_date`]{style="color:red"}
+
+```{r}
+#| label: clean-data
+#| include: false
+###############################
+#### Clean and Filter Data ####
+###############################
+
+YELL_fire <- YELL_fire %>%
+  arrange(-Year)
+
+# ---- Ensure Date is parsed properly ----
+YELL_fire$Date <- as.Date(YELL_fire$Date, format = "%m/%d/%Y")
+```
+
+
+```{r}
+#| label: data-prep
+#| include: false
+##########################
+#### DATA PREPARATION ####
+##########################
+
+## Clean names (uppercase and remove trailing numbers)
+YELL_fire <- YELL_fire %>%
+  mutate(
+    Name_clean = str_to_upper(Name),
+    Base_Name = str_trim(str_remove(Name_clean, "\\s*\\d+$"))
+  )
+
+## Fuzzy grouping (Levenshtein distance <= 1 for conservative matching)
+## Optional: Try Jaro-Winkler distance for a smarter similarity Jaro-Winkler considers transpositions and common prefixes, which may be better for names.
+  ## Replace stringdist(name, canon, method = "lv") <= 1) with
+  ## stringdist(name, canon, method = "jw") <= 0.1)
+
+unique_names <- unique(YELL_fire$Base_Name)
+grouped_names <- list()
+canonical_names <- c()
+
+for (name in unique_names) {
+  found_match <- FALSE
+  for (canon in canonical_names) {
+    if (stringdist(name, canon, method = "jw") <= 0.1) {
+      grouped_names[[canon]] <- c(grouped_names[[canon]], name)
+      found_match <- TRUE
+      break
+    }
+  }
+  if (!found_match) {
+    canonical_names <- c(canonical_names, name)
+    grouped_names[[name]] <- name
+  }
+}
+
+## Create name map
+name_map <- data.frame(
+  Base_Name = unlist(grouped_names),
+  Canonical = rep(names(grouped_names), times = sapply(grouped_names, length)),
+  stringsAsFactors = FALSE
+)
+
+## Merge and count
+YELL_fire <- YELL_fire %>% left_join(name_map, by = "Base_Name")
+name_counts <- YELL_fire %>%
+  count(Canonical, sort = TRUE)
+
+## Merge and count with Last Year Used ----
+name_counts <- YELL_fire %>%
+  group_by(Canonical) %>%
+  summarise(
+    n = n(),
+    `Last Year Used` = max(Year, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(n))
+```
+
+
+```{r}
+#| label: create-category
+#| include: false
+# ---- Create a Category Column ----
+name_counts <- name_counts %>%
+  mutate(Category = case_when(
+    n >= 5        ~ "DO NOT USE (≥5)",
+    n >= 3 & n < 5 ~ "USE WITH CAUTION (3–4)",
+    n < 3         ~ "GOOD TO USE (<3)"
+  ))
+```
+
+
+## Output Table
+
+```{r}
+#| label: table
+#| include: true
+#| echo: false
+datatable(
+  name_counts,
+  caption = "Name Frequencies and Use Recommendations",
+  filter = "top",
+  extensions = 'Buttons',
+  options = list(
+    pageLength = nrow(name_counts),  # Show all rows by default
+    lengthMenu = list(c(15, 50, 100, -1), c("15", "50", "100", "All")),
+    autoWidth = TRUE,
+    dom = 'Bfrtip',
+    buttons = c('copy', 'csv', 'excel', 'pdf', 'print'),
+    columnDefs = list(list(width = '150px', targets = "_all"))
+  ),
+  class = "display nowrap compact"
+) %>%
+  formatStyle(
+    'Category',
+    target = 'row',
+    backgroundColor = styleEqual(
+      c("DO NOT USE (≥5)", "USE WITH CAUTION (3–4)", "GOOD TO USE (<3)"),
+      c("#f8d7da", "#fff3cd", "#d4edda")
+    )
+  )
+```
+
+
