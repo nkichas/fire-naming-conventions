@@ -3283,9 +3283,6 @@
     }
   },
   "files": {
-    "data/YELL_Fire_Final_Merged_2025.csv": {
-      "checksum": "8418c223b1ea85de56cdffe34488b890"
-    },
     "report.qmd": {
       "checksum": "560343edca53833f26484e46471f70b9"
     }
